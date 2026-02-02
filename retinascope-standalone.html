@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>RetinaScope Pro</title>
+    <style>
+        :root { --primary: #00ff88; --warning: #ff9800; --danger: #f44336; --success: #4caf50; --dark: #0a0a0f; --card: #1a1a2e; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: var(--dark); color: white; min-height: 100vh; overflow-x: hidden; }
+        .hidden { display: none !important; }
+        
+        /* Mode Select */
+        .mode-select { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; background: linear-gradient(180deg, #0a0a15, #1a1a2e); }
+        .logo { font-size: 60px; margin-bottom: 10px; }
+        .title { font-size: 24px; font-weight: 700; }
+        .subtitle { color: var(--primary); font-size: 11px; margin-bottom: 20px; letter-spacing: 2px; }
+        .mode-cards { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 320px; }
+        .mode-card { background: var(--card); border: 1px solid #333; border-radius: 14px; padding: 16px; cursor: pointer; transition: all 0.3s; }
+        .mode-card:hover { border-color: var(--primary); }
+        .mode-card .icon { font-size: 28px; margin-bottom: 8px; }
+        .mode-card .name { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+        .mode-card .desc { font-size: 11px; color: #888; }
+        
+        /* Camera View */
+        .camera-view { position: fixed; inset: 0; background: #000; }
+        .camera-view video { width: 100%; height: 100%; object-fit: cover; }
+        .camera-overlay { position: absolute; inset: 0; pointer-events: none; }
+        .target-ring { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 120px; height: 120px; border: 3px solid rgba(255,255,255,0.5); border-radius: 50%; }
+        .target-ring.detecting { border-color: var(--warning); animation: pulse 1s infinite; }
+        .target-ring.detected { border-color: var(--success); border-width: 4px; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        
+        /* Controls */
+        .top-bar { position: absolute; top: 0; left: 0; right: 0; padding: 15px; background: linear-gradient(rgba(0,0,0,0.7), transparent); display: flex; justify-content: space-between; align-items: flex-start; pointer-events: auto; }
+        .back-btn { background: rgba(255,255,255,0.2); border: none; color: white; padding: 8px 16px; border-radius: 20px; font-size: 13px; cursor: pointer; }
+        .status-badges { display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
+        .badge { background: rgba(0,0,0,0.6); padding: 5px 10px; border-radius: 12px; font-size: 10px; display: flex; align-items: center; gap: 5px; }
+        .badge .dot { width: 6px; height: 6px; border-radius: 50%; }
+        
+        .bottom-bar { position: absolute; bottom: 0; left: 0; right: 0; padding: 20px; background: linear-gradient(transparent, rgba(0,0,0,0.8)); pointer-events: auto; }
+        .capture-btn { width: 70px; height: 70px; border-radius: 50%; background: white; border: 4px solid var(--primary); margin: 0 auto 15px; display: block; cursor: pointer; transition: all 0.2s; }
+        .capture-btn:active { transform: scale(0.9); }
+        .capture-btn.recording { background: var(--danger); animation: pulse 0.5s infinite; }
+        
+        .controls-row { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+        .ctrl-btn { background: rgba(255,255,255,0.15); border: none; color: white; padding: 8px 14px; border-radius: 18px; font-size: 11px; cursor: pointer; }
+        .ctrl-btn.active { background: var(--primary); color: black; }
+        
+        /* Info Panel */
+        .info-panel { position: absolute; top: 70px; left: 10px; right: 10px; background: rgba(0,0,0,0.7); border-radius: 12px; padding: 12px; font-size: 10px; pointer-events: auto; }
+        .info-row { display: flex; justify-content: space-between; margin-bottom: 5px; }
+        .info-row:last-child { margin-bottom: 0; }
+        .info-label { color: #888; }
+        .info-value { color: white; font-weight: 500; }
+        .reflex-bar { height: 6px; background: #333; border-radius: 3px; margin-top: 8px; overflow: hidden; }
+        .reflex-fill { height: 100%; background: var(--warning); transition: width 0.1s; }
+        
+        /* Gallery */
+        .gallery-btn { position: absolute; bottom: 100px; right: 20px; width: 50px; height: 50px; border-radius: 10px; background: #222; border: 2px solid #444; overflow: hidden; cursor: pointer; pointer-events: auto; }
+        .gallery-btn img { width: 100%; height: 100%; object-fit: cover; }
+        
+        /* Gallery View */
+        .gallery-view { position: fixed; inset: 0; background: var(--dark); z-index: 100; padding: 20px; overflow-y: auto; }
+        .gallery-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .gallery-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .gallery-item { aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: #222; position: relative; cursor: pointer; }
+        .gallery-item img, .gallery-item video { width: 100%; height: 100%; object-fit: cover; }
+        .gallery-item .video-badge { position: absolute; top: 5px; right: 5px; background: rgba(0,0,0,0.7); padding: 2px 6px; border-radius: 4px; font-size: 9px; }
+        
+        /* Preview Modal */
+        .preview-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.95); z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
+        .preview-modal img, .preview-modal video { max-width: 100%; max-height: 60vh; border-radius: 10px; }
+        .preview-actions { margin-top: 20px; display: flex; gap: 10px; }
+        .preview-actions button, .preview-actions a { padding: 12px 24px; border-radius: 25px; border: none; font-size: 13px; cursor: pointer; text-decoration: none; }
+        .btn-save { background: var(--success); color: white; }
+        .btn-delete { background: var(--danger); color: white; }
+        .btn-close { background: #444; color: white; }
+        
+        /* Slider */
+        .slider-container { margin-top: 10px; display: flex; align-items: center; gap: 10px; }
+        .slider-container label { font-size: 10px; color: #888; min-width: 60px; }
+        .slider-container input[type="range"] { flex: 1; height: 4px; }
+    </style>
+</head>
+<body>
+    <!-- Mode Select Screen -->
+    <div class="mode-select" id="modeSelect">
+        <div class="logo">👁️</div>
+        <div class="title">RetinaScope Pro</div>
+        <div class="subtitle">iPHONE RETINAL IMAGING</div>
+        
+        <div class="mode-cards">
+            <div class="mode-card" onclick="startCamera()">
+                <div class="icon">📷</div>
+                <div class="name">Start Camera</div>
+                <div class="desc">Live preview with red reflex detection and auto-capture</div>
+            </div>
+            <div class="mode-card" onclick="openGallery()">
+                <div class="icon">🖼️</div>
+                <div class="name">View Gallery</div>
+                <div class="desc">Review captured images and videos</div>
+            </div>
+        </div>
+        
+        <div style="margin-top: 25px; background: var(--card); border-radius: 12px; padding: 15px; width: 100%; max-width: 320px;">
+            <div style="font-size: 12px; color: var(--warning); margin-bottom: 10px;">📋 Requirements</div>
+            <ul style="font-size: 11px; color: #888; padding-left: 18px; line-height: 1.8;">
+                <li>Dilated pupil (mydriatic drops)</li>
+                <li>Dark room environment</li>
+                <li>3cm distance from eye</li>
+                <li>20D condensing lens (recommended)</li>
+            </ul>
+        </div>
+        
+        <div id="errorBox" style="margin-top: 15px; padding: 12px; background: rgba(244,67,54,0.1); border: 1px solid var(--danger); border-radius: 10px; width: 100%; max-width: 320px; display: none;">
+            <div style="font-size: 11px; color: var(--danger);" id="errorText"></div>
+        </div>
+    </div>
+    
+    <!-- Camera View -->
+    <div class="camera-view hidden" id="cameraView">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="analysisCanvas" style="display:none;"></canvas>
+        
+        <div class="camera-overlay">
+            <div class="target-ring" id="targetRing"></div>
+        </div>
+        
+        <div class="top-bar">
+            <button class="back-btn" onclick="stopCamera()">← Back</button>
+            <div class="status-badges">
+                <div class="badge" id="resolutionBadge"><span class="dot" style="background:#888"></span> --</div>
+                <div class="badge" id="reflexBadge"><span class="dot" style="background:var(--danger)"></span> Searching</div>
+            </div>
+        </div>
+        
+        <div class="info-panel" id="infoPanel">
+            <div class="info-row"><span class="info-label">Reflex Score</span><span class="info-value" id="reflexScore">0%</span></div>
+            <div class="info-row"><span class="info-label">Sharpness</span><span class="info-value" id="sharpnessScore">0%</span></div>
+            <div class="info-row"><span class="info-label">Quality</span><span class="info-value" id="qualityScore">0%</span></div>
+            <div class="reflex-bar"><div class="reflex-fill" id="reflexBar" style="width:0%"></div></div>
+            <div class="slider-container">
+                <label>Sensitivity</label>
+                <input type="range" id="sensitivitySlider" min="10" max="100" value="50">
+            </div>
+        </div>
+        
+        <div class="gallery-btn" id="galleryBtn" onclick="openGallery()"></div>
+        
+        <div class="bottom-bar">
+            <button class="capture-btn" id="captureBtn" onclick="captureImage()"></button>
+            <div class="controls-row">
+                <button class="ctrl-btn" id="torchBtn" onclick="toggleTorch()">🔦 Torch</button>
+                <button class="ctrl-btn" id="reflexBtn" onclick="toggleReflexDetect()">🎯 Reflex</button>
+                <button class="ctrl-btn" id="autoBtn" onclick="toggleAutoCapture()">🤖 Auto</button>
+                <button class="ctrl-btn" id="videoBtn" onclick="toggleVideoMode()">🎬 Video</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Gallery View -->
+    <div class="gallery-view hidden" id="galleryView">
+        <div class="gallery-header">
+            <button class="back-btn" onclick="closeGallery()">← Back</button>
+            <div style="font-size: 16px; font-weight: 600;">Gallery</div>
+            <div style="width: 60px;"></div>
+        </div>
+        <div class="gallery-grid" id="galleryGrid"></div>
+    </div>
+    
+    <!-- Preview Modal -->
+    <div class="preview-modal hidden" id="previewModal">
+        <div id="previewContent"></div>
+        <div class="preview-actions">
+            <a id="downloadLink" class="btn-save" download>💾 Save</a>
+            <button class="btn-delete" onclick="deleteCapture()">🗑️</button>
+            <button class="btn-close" onclick="closePreview()">✕</button>
+        </div>
+    </div>
+
+    <script>
+        // State
+        let stream = null;
+        let torchOn = false;
+        let reflexDetectOn = true;
+        let autoCaptureOn = false;
+        let videoMode = false;
+        let isRecording = false;
+        let mediaRecorder = null;
+        let recordedChunks = [];
+        let captures = [];
+        let currentPreviewIndex = -1;
+        let analysisInterval = null;
+        let lastCaptureTime = 0;
+        let sensitivity = 50;
+        
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('analysisCanvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        
+        // Start Camera
+        async function startCamera() {
+            const errorBox = document.getElementById('errorBox');
+            const errorText = document.getElementById('errorText');
+            
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                errorBox.style.display = 'block';
+                errorText.innerHTML = '❌ Camera not available.<br><br>This requires HTTPS or localhost. If viewing in Claude, download and open in Safari.';
+                return;
+            }
+            
+            try {
+                // Try high resolution first
+                const constraints = {
+                    video: {
+                        facingMode: 'environment',
+                        width: { ideal: 3840 },
+                        height: { ideal: 2160 },
+                        frameRate: { ideal: 60 }
+                    },
+                    audio: false
+                };
+                
+                stream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = stream;
+                
+                await new Promise((resolve, reject) => {
+                    video.onloadedmetadata = resolve;
+                    setTimeout(() => reject(new Error('Timeout')), 10000);
+                });
+                
+                await video.play();
+                
+                // Show camera view
+                document.getElementById('modeSelect').classList.add('hidden');
+                document.getElementById('cameraView').classList.remove('hidden');
+                
+                // Update resolution badge
+                const track = stream.getVideoTracks()[0];
+                const settings = track.getSettings();
+                document.getElementById('resolutionBadge').innerHTML = 
+                    `<span class="dot" style="background:var(--success)"></span> ${settings.width}×${settings.height}`;
+                
+                // Setup canvas
+                canvas.width = settings.width;
+                canvas.height = settings.height;
+                
+                // Start analysis
+                startAnalysis();
+                
+                // Update button states
+                updateButtons();
+                
+            } catch (err) {
+                console.error('Camera error:', err);
+                errorBox.style.display = 'block';
+                
+                if (err.name === 'NotAllowedError') {
+                    errorText.innerHTML = '❌ Camera permission denied.<br><br>On iPhone: Settings → Safari → Camera → Allow';
+                } else if (err.name === 'NotFoundError') {
+                    errorText.innerHTML = '❌ No camera found.';
+                } else {
+                    errorText.innerHTML = `❌ ${err.name}: ${err.message}`;
+                }
+            }
+        }
+        
+        // Stop Camera
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(t => t.stop());
+                stream = null;
+            }
+            if (analysisInterval) {
+                cancelAnimationFrame(analysisInterval);
+                analysisInterval = null;
+            }
+            document.getElementById('cameraView').classList.add('hidden');
+            document.getElementById('modeSelect').classList.remove('hidden');
+        }
+        
+        // Toggle Torch
+        async function toggleTorch() {
+            if (!stream) return;
+            const track = stream.getVideoTracks()[0];
+            try {
+                torchOn = !torchOn;
+                await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+                updateButtons();
+            } catch (e) {
+                console.log('Torch not supported');
+            }
+        }
+        
+        // Toggle Reflex Detection
+        function toggleReflexDetect() {
+            reflexDetectOn = !reflexDetectOn;
+            updateButtons();
+        }
+        
+        // Toggle Auto Capture
+        function toggleAutoCapture() {
+            autoCaptureOn = !autoCaptureOn;
+            updateButtons();
+        }
+        
+        // Toggle Video Mode
+        function toggleVideoMode() {
+            videoMode = !videoMode;
+            updateButtons();
+        }
+        
+        // Update button states
+        function updateButtons() {
+            document.getElementById('torchBtn').classList.toggle('active', torchOn);
+            document.getElementById('reflexBtn').classList.toggle('active', reflexDetectOn);
+            document.getElementById('autoBtn').classList.toggle('active', autoCaptureOn);
+            document.getElementById('videoBtn').classList.toggle('active', videoMode);
+        }
+        
+        // Analysis loop
+        function startAnalysis() {
+            sensitivity = document.getElementById('sensitivitySlider').value;
+            
+            document.getElementById('sensitivitySlider').addEventListener('input', (e) => {
+                sensitivity = e.target.value;
+            });
+            
+            function analyze() {
+                if (!stream) return;
+                
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                
+                let reflexScore = 0;
+                let sharpnessScore = 0;
+                
+                if (reflexDetectOn) {
+                    // Analyze center region for red/orange pixels
+                    const centerX = canvas.width / 2;
+                    const centerY = canvas.height / 2;
+                    const radius = Math.min(canvas.width, canvas.height) * 0.1;
+                    
+                    const imageData = ctx.getImageData(
+                        centerX - radius, centerY - radius,
+                        radius * 2, radius * 2
+                    );
+                    const data = imageData.data;
+                    
+                    let redPixels = 0;
+                    let totalPixels = data.length / 4;
+                    
+                    for (let i = 0; i < data.length; i += 4) {
+                        const r = data[i], g = data[i+1], b = data[i+2];
+                        // Detect red/orange (reflex color)
+                        if (r > 100 && r > g * 1.2 && r > b * 1.3) {
+                            redPixels++;
+                        }
+                    }
+                    
+                    reflexScore = Math.min(100, (redPixels / totalPixels) * 500 * (sensitivity / 50));
+                }
+                
+                // Sharpness (Laplacian variance)
+                const grayData = ctx.getImageData(
+                    canvas.width * 0.4, canvas.height * 0.4,
+                    canvas.width * 0.2, canvas.height * 0.2
+                );
+                let variance = 0;
+                const gd = grayData.data;
+                const w = grayData.width;
+                
+                for (let y = 1; y < grayData.height - 1; y++) {
+                    for (let x = 1; x < w - 1; x++) {
+                        const idx = (y * w + x) * 4;
+                        const gray = gd[idx] * 0.3 + gd[idx+1] * 0.59 + gd[idx+2] * 0.11;
+                        const neighbors = [
+                            gd[((y-1)*w+x)*4], gd[((y+1)*w+x)*4],
+                            gd[(y*w+x-1)*4], gd[(y*w+x+1)*4]
+                        ].map(v => v * 0.3 + gd[idx+1] * 0.59 + gd[idx+2] * 0.11);
+                        const laplacian = Math.abs(4 * gray - neighbors.reduce((a,b) => a+b, 0));
+                        variance += laplacian * laplacian;
+                    }
+                }
+                sharpnessScore = Math.min(100, Math.sqrt(variance / (grayData.width * grayData.height)) * 2);
+                
+                // Quality score
+                const qualityScore = reflexDetectOn 
+                    ? reflexScore * 0.6 + sharpnessScore * 0.4 
+                    : sharpnessScore;
+                
+                // Update UI
+                document.getElementById('reflexScore').textContent = Math.round(reflexScore) + '%';
+                document.getElementById('sharpnessScore').textContent = Math.round(sharpnessScore) + '%';
+                document.getElementById('qualityScore').textContent = Math.round(qualityScore) + '%';
+                document.getElementById('reflexBar').style.width = reflexScore + '%';
+                document.getElementById('reflexBar').style.background = 
+                    reflexScore > 50 ? 'var(--success)' : reflexScore > 25 ? 'var(--warning)' : 'var(--danger)';
+                
+                // Update target ring
+                const ring = document.getElementById('targetRing');
+                const badge = document.getElementById('reflexBadge');
+                
+                if (reflexScore > 50) {
+                    ring.className = 'target-ring detected';
+                    badge.innerHTML = '<span class="dot" style="background:var(--success)"></span> DETECTED';
+                } else if (reflexScore > 25) {
+                    ring.className = 'target-ring detecting';
+                    badge.innerHTML = '<span class="dot" style="background:var(--warning)"></span> Weak';
+                } else {
+                    ring.className = 'target-ring';
+                    badge.innerHTML = '<span class="dot" style="background:var(--danger)"></span> Searching';
+                }
+                
+                // Auto capture
+                if (autoCaptureOn && reflexScore > 50 && qualityScore > 60) {
+                    const now = Date.now();
+                    if (now - lastCaptureTime > 1000) {
+                        lastCaptureTime = now;
+                        captureImage();
+                    }
+                }
+                
+                analysisInterval = requestAnimationFrame(analyze);
+            }
+            
+            analyze();
+        }
+        
+        // Capture Image
+        function captureImage() {
+            if (videoMode) {
+                toggleRecording();
+                return;
+            }
+            
+            const captureCanvas = document.createElement('canvas');
+            captureCanvas.width = video.videoWidth;
+            captureCanvas.height = video.videoHeight;
+            captureCanvas.getContext('2d').drawImage(video, 0, 0);
+            
+            captureCanvas.toBlob(blob => {
+                const url = URL.createObjectURL(blob);
+                captures.push({ url, type: 'photo', timestamp: Date.now() });
+                updateGalleryBtn();
+                
+                // Flash
+                const flash = document.createElement('div');
+                flash.style.cssText = 'position:fixed;inset:0;background:white;z-index:1000;pointer-events:none;';
+                document.body.appendChild(flash);
+                setTimeout(() => flash.remove(), 100);
+            }, 'image/jpeg', 0.95);
+        }
+        
+        // Toggle Recording
+        function toggleRecording() {
+            if (isRecording) {
+                mediaRecorder.stop();
+                isRecording = false;
+                document.getElementById('captureBtn').classList.remove('recording');
+            } else {
+                recordedChunks = [];
+                mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+                mediaRecorder.ondataavailable = e => recordedChunks.push(e.data);
+                mediaRecorder.onstop = () => {
+                    const blob = new Blob(recordedChunks, { type: 'video/webm' });
+                    const url = URL.createObjectURL(blob);
+                    captures.push({ url, type: 'video', timestamp: Date.now() });
+                    updateGalleryBtn();
+                };
+                mediaRecorder.start(100);
+                isRecording = true;
+                document.getElementById('captureBtn').classList.add('recording');
+                
+                // Auto stop after 5 seconds
+                setTimeout(() => {
+                    if (isRecording) toggleRecording();
+                }, 5000);
+            }
+        }
+        
+        // Update gallery button thumbnail
+        function updateGalleryBtn() {
+            const btn = document.getElementById('galleryBtn');
+            if (captures.length > 0) {
+                const last = captures[captures.length - 1];
+                if (last.type === 'photo') {
+                    btn.innerHTML = `<img src="${last.url}">`;
+                } else {
+                    btn.innerHTML = `<video src="${last.url}"></video>`;
+                }
+            }
+        }
+        
+        // Gallery
+        function openGallery() {
+            const grid = document.getElementById('galleryGrid');
+            grid.innerHTML = captures.map((cap, i) => `
+                <div class="gallery-item" onclick="showPreview(${i})">
+                    ${cap.type === 'video' 
+                        ? `<video src="${cap.url}"></video><span class="video-badge">🎬</span>`
+                        : `<img src="${cap.url}">`}
+                </div>
+            `).join('') || '<div style="grid-column:1/-1;text-align:center;color:#888;padding:40px;">No captures yet</div>';
+            
+            document.getElementById('galleryView').classList.remove('hidden');
+        }
+        
+        function closeGallery() {
+            document.getElementById('galleryView').classList.add('hidden');
+        }
+        
+        // Preview
+        function showPreview(index) {
+            currentPreviewIndex = index;
+            const cap = captures[index];
+            const content = document.getElementById('previewContent');
+            const link = document.getElementById('downloadLink');
+            
+            if (cap.type === 'video') {
+                content.innerHTML = `<video src="${cap.url}" controls autoplay playsinline></video>`;
+                link.download = `retina_video_${cap.timestamp}.webm`;
+            } else {
+                content.innerHTML = `<img src="${cap.url}">`;
+                link.download = `retina_image_${cap.timestamp}.jpg`;
+            }
+            link.href = cap.url;
+            
+            document.getElementById('previewModal').classList.remove('hidden');
+        }
+        
+        function closePreview() {
+            document.getElementById('previewModal').classList.add('hidden');
+        }
+        
+        function deleteCapture() {
+            if (currentPreviewIndex >= 0) {
+                URL.revokeObjectURL(captures[currentPreviewIndex].url);
+                captures.splice(currentPreviewIndex, 1);
+                closePreview();
+                openGallery();
+                updateGalleryBtn();
+            }
+        }
+    </script>
+</body>
+</html>
